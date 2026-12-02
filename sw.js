@@ -1,5 +1,5 @@
 /* Service worker: offline shell + runtime caching (scope = this directory). */
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const CACHE_PREFIX = 'habitbridge-';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 const SHELL_URL = new URL('./index.html', self.location).href;

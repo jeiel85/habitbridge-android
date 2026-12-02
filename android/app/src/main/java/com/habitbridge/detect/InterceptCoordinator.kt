@@ -68,6 +68,21 @@ class InterceptCoordinator(
     }
   }
 
+  /**
+   * Screen turned off (PRD §4.11 "개입 중 화면 꺼짐"): drop an open interceptor without
+   * recording anything, persist pending usage seconds, and forget the last foreground
+   * app so the same target is re-evaluated when the screen comes back on.
+   */
+  fun onScreenOff() {
+    lastForeground.set(null)
+    scope.launch {
+      mutex.withLock {
+        flushUsage(force = true)
+        if (overlay.isShowing) overlay.discardSilently()
+      }
+    }
+  }
+
   /** Called once per second by the poller while the screen is on. */
   fun tickUsage(foregroundPkg: String?, seconds: Int = 1) {
     scope.launch {
@@ -83,6 +98,11 @@ class InterceptCoordinator(
     }
   }
 
+  /**
+   * Usage seconds are buffered in memory and written at most every 30 s (or on an app
+   * switch / screen off). If the process is killed in between, up to 30 s of usage for
+   * the current target is lost — accepted to avoid a DB write per second.
+   */
   private suspend fun flushUsage(force: Boolean) {
     val now = System.currentTimeMillis()
     if (usageSeconds > 0 && (force || now - lastFlush > 30_000)) {

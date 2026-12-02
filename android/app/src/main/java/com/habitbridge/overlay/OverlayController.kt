@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.habitbridge.R
 import com.habitbridge.data.HabitRepository
 import com.habitbridge.data.VocabEntity
+import com.habitbridge.detect.DetectionService
 import com.habitbridge.detect.HabitAccessibilityService
 import com.habitbridge.policy.ActionTaken
 import com.habitbridge.policy.Decision
@@ -58,6 +59,8 @@ class OverlayController(context: Context, private val repo: HabitRepository, pri
   private val main = Handler(Looper.getMainLooper())
   private var view: ComposeView? = null
   private var owner: OverlayLifecycleOwner? = null
+  /** True while the service notification shows the "overlay permission missing" text. */
+  private var overlayWarningShown = false
 
   private val _state = MutableStateFlow<OverlayUiState?>(null)
   val state: StateFlow<OverlayUiState?> = _state
@@ -109,10 +112,18 @@ class OverlayController(context: Context, private val repo: HabitRepository, pri
       view = composeView
       owner = lifecycleOwner
       lifecycleOwner.onResume()
+      if (overlayWarningShown) {
+        overlayWarningShown = false
+        DetectionService.updateOverlayStatus(appContext, overlayMissing = false)
+      }
     } catch (t: Throwable) {
       Log.e(TAG, "addView failed (overlay permission?)", t)
       lifecycleOwner.onDestroy()
       _state.value = null
+      // Without the window the target app is silently uncovered; tell the user why.
+      Toast.makeText(appContext, R.string.toast_overlay_failed, Toast.LENGTH_LONG).show()
+      overlayWarningShown = true
+      DetectionService.updateOverlayStatus(appContext, overlayMissing = true)
     }
   }
 
@@ -185,7 +196,18 @@ class OverlayController(context: Context, private val repo: HabitRepository, pri
   fun dismissAsHome() {
     val s = _state.value ?: return
     _state.value = null
-    scope.launch { runCatching { repo.record(s.packageName, ActionTaken.DISMISSED_HOME, System.currentTimeMillis(), shield = s.decision.shield, mode = s.decision.mode) } }
+    scope.launch {
+      runCatching { repo.record(s.packageName, ActionTaken.DISMISSED_HOME, System.currentTimeMillis(), shield = s.decision.shield, mode = s.decision.mode) }
+        .onFailure { Log.w(TAG, "record failed", it) }
+    }
+    hide()
+  }
+
+  /** Screen went off while intercepting (PRD §4.11): remove the window and record nothing. */
+  fun discardSilently() {
+    val s = _state.value ?: return
+    _state.value = null
+    Log.d(TAG, "screen off: discard overlay for ${s.packageName} without a log entry")
     hide()
   }
 

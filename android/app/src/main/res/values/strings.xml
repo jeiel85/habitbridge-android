@@ -9,6 +9,8 @@
     <string name="notif_channel">Detection</string>
     <string name="notif_title">HabitBridge is watching your target apps</string>
     <string name="notif_text">Screen on only · no network</string>
+    <string name="notif_overlay_missing_title">HabitBridge can\'t cover target apps</string>
+    <string name="notif_overlay_missing_text">\"Display over other apps\" is off. Tap to turn it back on.</string>
 
     <!-- Navigation -->
     <string name="nav_dashboard">Dashboard</string>
@@ -166,6 +168,8 @@
     <string name="emotion_tired">Tired</string>
     <string name="toast_swapped">Swapped · back home · +%1$d min</string>
     <string name="toast_home_failed">Press Home to leave the app</string>
+    <string name="toast_overlay_failed">HabitBridge couldn\'t show its pause screen. Turn \"Display over other apps\" back on.</string>
+    <string name="toast_battery_settings_unavailable">This phone has no battery-optimisation screen for apps. Check the app\'s battery settings instead.</string>
 
     <!-- Share card -->
     <string name="card_title">DOPAMINE SWAP REPORT</string>

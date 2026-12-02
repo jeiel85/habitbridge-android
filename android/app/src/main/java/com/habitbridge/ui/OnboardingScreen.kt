@@ -1,6 +1,7 @@
 package com.habitbridge.ui
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,15 @@ fun OnboardingScreen(perms: PermissionState, actions: PermissionActions, onConti
   val context = LocalContext.current
   fun open(intent: Intent) = runCatching { context.startActivity(intent) }
 
+  // Some OEM builds have no per-app "ignore battery optimisations" dialog: fall back to the
+  // global list, then to the app's info page with a hint, instead of doing nothing.
+  fun openBattery() {
+    if (open(Permissions.batteryIntent(context)).isSuccess) return
+    if (open(Permissions.batteryListIntent()).isSuccess) return
+    Toast.makeText(context, R.string.toast_battery_settings_unavailable, Toast.LENGTH_LONG).show()
+    open(Permissions.appSettingsIntent(context))
+  }
+
   Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(stringResource(R.string.onb_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
     Text(stringResource(R.string.onb_intro), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -43,7 +53,7 @@ fun OnboardingScreen(perms: PermissionState, actions: PermissionActions, onConti
     PermissionRow(stringResource(R.string.perm_notif_title), stringResource(R.string.perm_notif_why), perms.notifications, required = false) { actions.requestNotifications() }
     PermissionRow(stringResource(R.string.perm_a11y_title), stringResource(R.string.perm_a11y_why), perms.accessibility, required = false) { open(Permissions.accessibilityIntent()) }
     PermissionRow(stringResource(R.string.perm_calendar_title), stringResource(R.string.perm_calendar_why), perms.calendar, required = false) { actions.requestCalendar() }
-    PermissionRow(stringResource(R.string.perm_battery_title), stringResource(R.string.perm_battery_why), perms.battery, required = false) { open(Permissions.batteryIntent(context)) }
+    PermissionRow(stringResource(R.string.perm_battery_title), stringResource(R.string.perm_battery_why), perms.battery, required = false) { openBattery() }
 
     Text(stringResource(R.string.onb_backup_note), color = Muted, style = MaterialTheme.typography.bodySmall)
     Spacer(Modifier.height(4.dp))
