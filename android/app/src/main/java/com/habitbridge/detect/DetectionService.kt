@@ -109,20 +109,30 @@ class DetectionService : Service() {
   private fun pollOnce() {
     if (!Permissions.hasUsageAccess(this)) return
     val now = System.currentTimeMillis()
+    if (now < lastQuery || now < lastEventTs) {
+      // Wall clock moved backwards: rebase the window and watermark, or every new event
+      // would look older than the ones already handled until the clock caught up.
+      Log.i(TAG, "clock moved backwards; rebasing usage event window")
+      lastQuery = now - 5_000
+      lastEventTs = now - 5_000
+    }
     // Re-read a short overlap before the previous window: UsageStats can persist an event
     // slightly after its timestamp, and an event stamped exactly at the old window edge
     // must not fall between two queries. Events already handled are skipped by timestamp.
     val begin = if (lastQuery == 0L) now - 5_000 else lastQuery - QUERY_OVERLAP_MS
     lastQuery = now
     var latest: String? = null
+    // Compare against the watermark from previous polls only, so distinct events that share
+    // a millisecond inside this window are all seen and the last one wins.
+    val handledUpTo = lastEventTs
     try {
       val events = usm.queryEvents(begin, now + 1)
       val ev = UsageEvents.Event()
       while (events.hasNextEvent()) {
         events.getNextEvent(ev)
-        if (isForegroundEvent(ev.eventType) && ev.timeStamp > lastEventTs) {
+        if (isForegroundEvent(ev.eventType) && ev.timeStamp > handledUpTo) {
           latest = ev.packageName
-          lastEventTs = ev.timeStamp
+          lastEventTs = maxOf(lastEventTs, ev.timeStamp)
         }
       }
     } catch (t: Throwable) {
