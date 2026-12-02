@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import {
   createState,
+  restoreState,
+  STATE_VERSION,
   evaluateContext,
   decide,
   record,
@@ -187,4 +189,50 @@ test('stats ignore logs stamped after now (simulated clock moved backwards)', ()
   assert.equal(focusScore(s, earlier), null);
   const later = at(2026, 9, 8, 22);
   assert.equal(stats(s, later).today.swaps, 1);
+});
+
+test('restoreState round-trips a valid save', () => {
+  const s = createState();
+  record(s, { pkg: IG, action: 'SWAPPED', swapType: 'QUICK_NOTE', note: 'call mom', now: at(2026, 9, 8, 10) });
+  updateSettings(s, { cooldownMinutes: 15 });
+  const saved = JSON.parse(JSON.stringify({ version: STATE_VERSION, ...s }));
+  const r = restoreState(saved);
+  assert.equal(r.settings.cooldownMinutes, 15);
+  assert.equal(r.logs.length, 1);
+  assert.equal(r.notes[0].content, 'call mom');
+  assert.equal(r.nextId, s.nextId);
+  assert.deepEqual(r.targets, s.targets);
+});
+
+test('restoreState drops corrupt fields instead of breaking', () => {
+  const r = restoreState({
+    settings: { sleepStart: '25:99', workStart: 42, cooldownMinutes: -3, workDays: 'Mon', maxInterceptsPerHour: 0 },
+    targets: [{ pkg: IG, shield: 'LASER', quotaMinutes: 'lots' }, null, { nope: true }],
+    allowlist: [KAKAO, 7, null],
+    logs: [{ id: 9, pkg: IG, at: at(2026, 9, 8, 9), action: 'BYPASSED' }, { pkg: IG, at: 'yesterday', action: 'BYPASSED' }, { pkg: IG, at: 1, action: 'SWAPPED' }],
+    notes: [{ id: 3, at: 1, content: '  ' }, { id: 4, at: 2, content: 'ok', exported: 'yes' }],
+    usage: { '2026-09-08': { [IG]: 12, [YT]: 'NaN' }, bad: 5 },
+    nextId: 'x',
+  });
+  assert.equal(r.settings.sleepStart, '23:00');
+  assert.equal(r.settings.workStart, '09:00');
+  assert.equal(r.settings.cooldownMinutes, 10);
+  assert.deepEqual(r.settings.workDays, [1, 2, 3, 4, 5]);
+  assert.equal(r.settings.maxInterceptsPerHour, 6);
+  assert.deepEqual(r.targets, [{ pkg: IG, enabled: true, shield: 'AUTO', quotaMinutes: 0 }]);
+  assert.deepEqual(r.allowlist, [KAKAO]);
+  assert.equal(r.logs.length, 1);
+  assert.deepEqual(r.notes.map((n) => [n.content, n.exported]), [['ok', false]]);
+  assert.deepEqual(r.usage, { '2026-09-08': { [IG]: 12 } });
+  // nextId stays above the surviving ids so new entries never collide.
+  assert.equal(r.nextId, 10);
+  // The restored state still drives the engine.
+  assert.doesNotThrow(() => stats(r, at(2026, 9, 8, 12)));
+  assert.doesNotThrow(() => decide(r, IG, at(2026, 9, 8, 12)));
+});
+
+test('restoreState rejects a save from a newer schema and tolerates garbage', () => {
+  assert.throws(() => restoreState({ version: STATE_VERSION + 1 }), (e) => e instanceof PolicyError && e.code === 'unsupportedVersion');
+  assert.deepEqual(restoreState(null), createState());
+  assert.deepEqual(restoreState([1, 2]), createState());
 });

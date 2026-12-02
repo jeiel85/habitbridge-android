@@ -8,6 +8,8 @@
     <string name="notif_channel">감지</string>
     <string name="notif_title">HabitBridge가 대상 앱을 지켜보는 중</string>
     <string name="notif_text">화면이 켜진 동안만 · 네트워크 사용 없음</string>
+    <string name="notif_overlay_missing_title">HabitBridge가 대상 앱을 가리지 못하고 있습니다</string>
+    <string name="notif_overlay_missing_text">\'다른 앱 위에 표시\' 권한이 꺼져 있습니다. 눌러서 다시 켜세요.</string>
 
     <string name="nav_dashboard">대시보드</string>
     <string name="nav_targets">대상 앱</string>
@@ -157,6 +159,8 @@
     <string name="emotion_tired">피곤함</string>
     <string name="toast_swapped">스왑 완료 · 홈으로 · +%1$d분</string>
     <string name="toast_home_failed">홈 버튼을 눌러 앱을 벗어나세요</string>
+    <string name="toast_overlay_failed">멈춤 화면을 띄우지 못했습니다. \'다른 앱 위에 표시\' 권한을 다시 켜세요.</string>
+    <string name="toast_battery_settings_unavailable">이 기기에는 배터리 최적화 제외 화면이 없습니다. 앱 정보의 배터리 설정을 확인하세요.</string>
 
     <string name="card_title">DOPAMINE SWAP REPORT</string>
     <string name="card_saved">MINUTES SAVED</string>

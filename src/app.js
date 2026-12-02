@@ -6,6 +6,8 @@ import { t, setLang, getLang } from './i18n.js';
 import { APP_CATALOG, SHIELD_IDS, SWAP_TYPES, EMOTIONS, VOCAB, STRETCH_STEPS, DEFAULT_SETTINGS } from './data.js';
 import {
   createState,
+  restoreState,
+  STATE_VERSION,
   appInfo,
   targetFor,
   evaluateContext,
@@ -37,26 +39,52 @@ let toastTimer = null;
 // Persistence
 // ---------------------------------------------------------------------------
 
+function defaultSim() {
+  return { minute: 615, weekend: false, meeting: false, speed: false, lang: navigator.language?.startsWith('ko') ? 'ko' : 'en' };
+}
+
+// Only known simulator fields with the right type survive; anything else falls back.
+function restoreSim(saved) {
+  const sim = defaultSim();
+  if (!saved || typeof saved !== 'object') return sim;
+  if (Number.isInteger(saved.minute) && saved.minute >= 0 && saved.minute < 24 * 60) sim.minute = saved.minute;
+  for (const k of ['weekend', 'meeting', 'speed']) if (typeof saved[k] === 'boolean') sim[k] = saved[k];
+  if (saved.lang === 'ko' || saved.lang === 'en') sim.lang = saved.lang;
+  return sim;
+}
+
 function load() {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(STORAGE);
-    if (raw) {
+    raw = localStorage.getItem(STORAGE);
+  } catch (err) {
+    console.warn('HabitBridge: storage unavailable, starting fresh', err);
+  }
+  if (raw) {
+    try {
       const saved = JSON.parse(raw);
-      state = createState(saved.state || {});
-      sim = { minute: 615, weekend: false, meeting: false, speed: false, lang: navigator.language?.startsWith('ko') ? 'ko' : 'en', ...(saved.sim || {}) };
+      state = restoreState(saved?.state);
+      sim = restoreSim(saved?.sim);
       return;
+    } catch (err) {
+      // Corrupt JSON or a save from a newer schema: keep the original aside instead of
+      // overwriting it on the next save, then start fresh.
+      console.warn('HabitBridge: saved demo state unreadable, starting fresh', err);
+      try {
+        localStorage.setItem(`${STORAGE}-unreadable`, raw);
+      } catch {
+        /* storage full or blocked: nothing more we can do */
+      }
     }
-  } catch {
-    /* corrupt or unavailable storage: start fresh */
   }
   state = createState();
-  sim = { minute: 615, weekend: false, meeting: false, speed: false, lang: navigator.language?.startsWith('ko') ? 'ko' : 'en' };
+  sim = defaultSim();
 }
 
 function save() {
   try {
     const { settings, targets, allowlist, logs, notes, usage, nextId } = state;
-    localStorage.setItem(STORAGE, JSON.stringify({ state: { settings, targets, allowlist, logs, notes, usage, nextId }, sim }));
+    localStorage.setItem(STORAGE, JSON.stringify({ state: { version: STATE_VERSION, settings, targets, allowlist, logs, notes, usage, nextId }, sim }));
   } catch {
     /* storage unavailable: demo still works for the session */
   }

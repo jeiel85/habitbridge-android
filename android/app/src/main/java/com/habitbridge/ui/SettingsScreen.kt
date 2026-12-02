@@ -1,6 +1,7 @@
 package com.habitbridge.ui
 
 import android.content.Intent
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,7 +48,9 @@ fun SettingsScreen(app: HabitBridgeApp, perms: PermissionState, actions: Permiss
   val repo = app.repository
   val settings by repo.settings.collectAsStateWithLifecycle(initialValue = SettingsEntity())
   val scope = rememberCoroutineScope()
-  fun update(transform: (SettingsEntity) -> SettingsEntity) = scope.launch { runCatching { repo.updateSettings(transform) } }
+  fun update(transform: (SettingsEntity) -> SettingsEntity) = scope.launch {
+    runCatching { repo.updateSettings(transform) }.onFailure { Log.w("HabitBridge/Settings", "settings update rejected", it) }
+  }
 
   Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     ScreenTitle(stringResource(R.string.settings_title))
@@ -63,9 +66,11 @@ fun SettingsScreen(app: HabitBridgeApp, perms: PermissionState, actions: Permiss
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         labels.forEachIndexed { i, res ->
           val day = i + 1
-          FilterChip(selected = day in days, onClick = {
+          // Keep at least one work day: an empty set would silently disable the work context.
+          val lastSelected = day in days && days.size == 1
+          FilterChip(selected = day in days, enabled = !lastSelected, onClick = {
             val next = if (day in days) days - day else days + day
-            update { it.copy(workDays = next.sorted().joinToString(",")) }
+            if (next.isNotEmpty()) update { it.copy(workDays = next.sorted().joinToString(",")) }
           }, label = { Text(stringResource(res)) })
         }
       }

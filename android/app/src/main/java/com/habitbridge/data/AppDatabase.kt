@@ -1,6 +1,7 @@
 package com.habitbridge.data
 
 import android.content.Context
+import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -32,6 +33,15 @@ abstract class AppDatabase : RoomDatabase() {
   abstract fun settings(): SettingsDao
   abstract fun vocab(): VocabDao
 
+  /**
+   * Inserts the default settings row and the starter deck if missing. Idempotent (fixed ids,
+   * IGNORE on conflict), so callers that race the open callback can run it themselves.
+   */
+  suspend fun ensureSeeded() {
+    if (settings().get() == null) settings().upsert(SettingsEntity())
+    if (vocab().count() == 0) vocab().insertAll(VocabSeed.items)
+  }
+
   companion object {
     const val NAME = "habitbridge.db"
 
@@ -47,19 +57,22 @@ abstract class AppDatabase : RoomDatabase() {
         // No destructive fallback: local-only data cannot be recovered (PRD §5).
         .addCallback(object : Callback() {
           override fun onCreate(sqlite: SupportSQLiteDatabase) {
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { seed(db) }
+            seedAsync(db)
           }
           override fun onOpen(sqlite: SupportSQLiteDatabase) {
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { seed(db) }
+            seedAsync(db)
           }
         })
         .build()
       return db
     }
 
-    private suspend fun seed(db: AppDatabase) {
-      if (db.settings().get() == null) db.settings().upsert(SettingsEntity())
-      if (db.vocab().count() == 0) db.vocab().insertAll(VocabSeed.items)
+    // DAOs cannot be used while the callback runs (the database is still opening), so seeding is async.
+    // Readers that may run before it finishes call ensureSeeded() themselves (HabitRepository.nextVocab).
+    private fun seedAsync(db: AppDatabase) {
+      CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        runCatching { db.ensureSeeded() }.onFailure { Log.e("HabitBridge/DB", "seed failed", it) }
+      }
     }
   }
 }

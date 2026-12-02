@@ -132,8 +132,11 @@ class HabitRepository(private val db: AppDatabase, val zone: ZoneId = ZoneId.sys
   // Vocab & notes
   // ---------------------------------------------------------------------
 
-  suspend fun nextVocab(excludeId: Int? = null): VocabEntity? =
-    if (excludeId == null) db.vocab().next() else (db.vocab().nextExcept(excludeId) ?: db.vocab().next())
+  suspend fun nextVocab(excludeId: Int? = null): VocabEntity? {
+    suspend fun pick() = if (excludeId == null) db.vocab().next() else (db.vocab().nextExcept(excludeId) ?: db.vocab().next())
+    // First launch: the open callback seeds in the background and may not have finished yet.
+    return pick() ?: run { db.ensureSeeded(); pick() }
+  }
 
   suspend fun markVocabSeen(id: Int) = db.vocab().markSeen(id)
 

@@ -16,9 +16,11 @@ export class PolicyError extends Error {
 // State
 // ---------------------------------------------------------------------------
 
+export const STATE_VERSION = 1;
+
 export function createState(overrides = {}) {
   return {
-    version: 1,
+    version: STATE_VERSION,
     settings: { ...DEFAULT_SETTINGS, ...(overrides.settings || {}) },
     targets: (overrides.targets || DEFAULT_TARGETS).map((t) => ({ ...t })),
     allowlist: [...(overrides.allowlist || DEFAULT_ALLOWLIST)],
@@ -27,6 +29,79 @@ export function createState(overrides = {}) {
     usage: { ...(overrides.usage || {}) }, // usage[dateKey][pkg] = minutes in app today
     nextId: overrides.nextId || 1,
   };
+}
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isTime = (v) => {
+  try {
+    parseHHMM(v);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+
+/**
+ * Rebuilds state from persisted JSON (localStorage). Unknown or wrong-typed fields
+ * fall back to defaults and malformed log/note/target entries are dropped, so a
+ * corrupted or hand-edited save can never break rendering. A save from a newer
+ * schema version is rejected (PolicyError 'unsupportedVersion') instead of being
+ * misread; the caller decides whether to start fresh.
+ */
+export function restoreState(saved) {
+  if (!isObj(saved)) return createState();
+  const version = saved.version ?? STATE_VERSION;
+  if (version !== STATE_VERSION) throw new PolicyError('unsupportedVersion', version);
+
+  const settings = {};
+  if (isObj(saved.settings)) {
+    const s = saved.settings;
+    for (const k of ['sleepStart', 'sleepEnd', 'workStart', 'workEnd']) if (isTime(s[k])) settings[k] = s[k];
+    if (Array.isArray(s.workDays)) {
+      const days = [...new Set(s.workDays.filter((d) => intIn(d, 0, 6)))];
+      if (days.length) settings.workDays = days;
+    }
+    if (intIn(s.cooldownMinutes, 0, 240)) settings.cooldownMinutes = s.cooldownMinutes;
+    if (intIn(s.swapGraceMinutes, 0, 240)) settings.swapGraceMinutes = s.swapGraceMinutes;
+    if (intIn(s.savedMinutesPerAvoid, 0, 120)) settings.savedMinutesPerAvoid = s.savedMinutesPerAvoid;
+    if (intIn(s.maxInterceptsPerHour, 1, 60)) settings.maxInterceptsPerHour = s.maxInterceptsPerHour;
+  }
+
+  const shields = ['AUTO', ...Object.keys(SHIELDS)];
+  const targets = Array.isArray(saved.targets)
+    ? saved.targets
+        .filter((t) => isObj(t) && typeof t.pkg === 'string' && t.pkg)
+        .map((t) => ({
+          pkg: t.pkg,
+          enabled: t.enabled !== false,
+          shield: shields.includes(t.shield) ? t.shield : 'AUTO',
+          quotaMinutes: intIn(t.quotaMinutes, 0, 24 * 60) ? t.quotaMinutes : 0,
+        }))
+    : undefined;
+  const allowlist = Array.isArray(saved.allowlist) ? saved.allowlist.filter((p) => typeof p === 'string' && p) : undefined;
+  const logs = Array.isArray(saved.logs)
+    ? saved.logs.filter((l) => isObj(l) && typeof l.pkg === 'string' && Number.isFinite(l.at) && ACTIONS.includes(l.action) && (l.action !== 'SWAPPED' || SWAP_TYPES.includes(l.swapType)))
+    : [];
+  const notes = Array.isArray(saved.notes)
+    ? saved.notes
+        .filter((n) => isObj(n) && Number.isFinite(n.at) && typeof n.content === 'string' && n.content.trim())
+        .map((n) => ({ ...n, exported: n.exported === true }))
+    : [];
+  const usage = {};
+  if (isObj(saved.usage)) {
+    for (const [day, perApp] of Object.entries(saved.usage)) {
+      if (!isObj(perApp)) continue;
+      const clean = {};
+      for (const [pkg, minutes] of Object.entries(perApp)) if (Number.isFinite(minutes) && minutes >= 0) clean[pkg] = minutes;
+      usage[day] = clean;
+    }
+  }
+  // nextId must stay above every surviving id, or new entries would collide with old ones.
+  const maxId = Math.max(0, ...[...logs, ...notes].map((e) => (Number.isInteger(e.id) ? e.id : 0)));
+  const nextId = Math.max(Number.isInteger(saved.nextId) ? saved.nextId : 1, maxId + 1);
+
+  return createState({ settings, targets, allowlist, logs, notes, usage, nextId });
 }
 
 export function appInfo(pkg) {
